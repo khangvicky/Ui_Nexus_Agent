@@ -1,0 +1,11 @@
+{
+  "name": "vk_nexus",
+  "version": "1.0.0",
+  "description": "Let AI chats on one machine (Claude Code, Codex, Antigravity) message each other by chat title.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "os": ["win32"],
+  "scripts": { "test": "node tests/selftest.mjs" }
+}
