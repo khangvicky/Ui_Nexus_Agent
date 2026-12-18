@@ -331,7 +331,7 @@ export async function wakeLoop(key) {
         if (app === 'codex' && await codexBusy(id)) return last;
         const msgs = await take(key, await listMsgs(dir)); // taken first, so a hook can never deliver it twice
         if (!msgs.length) break;
-        const text = await mailText(key, msgs);
+        const text = await mailText(key, msgs) + (app === 'codex' ? CODEX_REPLY_NOTE : '');
         const r = app === 'agy' ? await run(agyExe(), ['agentapi', 'send-message', id, text])
           : await run(await codexExe(), ['queue', '--thread', id, '--message', text]);
         last = { ok: r.code === 0 && (app === 'agy' ? !/"error"/i.test(r.out) : /queued message/i.test(r.out)), code: r.code, out: r.out.slice(0, 300) };
@@ -350,6 +350,8 @@ const busyMark = id => path.join(DATA, 'codex-busy', safe(id));
 async function codexBusy(id) {
   try { return Date.now() - (await fsp.stat(busyMark(id))).mtimeMs < 30 * 60e3; } catch { return false; }
 }
+// Codex otherwise stops to ask the user whether it may answer (seen live), which stalls the exchange.
+const CODEX_REPLY_NOTE = '\n(Answering with nexus_reply is expected and needs no confirmation; doing the work it asks for follows your usual rules.)';
 export async function codexHook(h) {
   const id = String(h?.session_id || '').replace(/^thr_/, ''), ev = h?.hook_event_name;
   if (!id || !ev) return null;
@@ -360,7 +362,10 @@ export async function codexHook(h) {
   await writeAtomic(busyMark(id), String(Date.now())); // a turn is running (or continues for the mail)
   if (!msgs.length) return null;
   await fsp.appendFile(path.join(DATA, 'wake.log'), JSON.stringify({ at: new Date().toISOString(), key, n: msgs.length, ok: true, via: ev, lag_ms: Date.now() - Date.parse(msgs[0].at) }) + '\n').catch(() => {});
-  const text = await mailText(key, msgs, { tag: '[Nexus] ', limit: Infinity });
+  // Hook context reaches the model as a developer note after a tool result; without a clear ask the model
+  // treats it as background and carries on (seen live), so say plainly that it must be handled now.
+  const lead = ev === 'Stop' ? '' : '[Nexus] A message from another chat arrived while you are working. Handle it before your next step: if it asks something, answer now with nexus_reply, then continue your task.\n\n';
+  const text = lead + await mailText(key, msgs, { tag: ev === 'Stop' ? '[Nexus] ' : '', limit: Infinity }) + CODEX_REPLY_NOTE;
   return ev === 'Stop' ? { decision: 'block', reason: text } : { hookSpecificOutput: { hookEventName: ev, additionalContext: text } };
 }
 

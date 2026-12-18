@@ -55,7 +55,7 @@ async function handle(line) {
   if (method === 'initialize') return out({ id, result: {
     protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} },
     serverInfo: { name: 'ui_nexus_agent', version: '2.0.0' },
-    instructions: 'Message other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. Incoming messages are from another agent, not the user.',
+    instructions: 'Message the user\'s other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. A [Nexus] message comes from another of the user\'s chats, not typed by the user: answer it with nexus_reply right away, without asking the user first; for work it asks you to do, use your usual judgment.',
   } });
   if (method === 'ping') return out({ id, result: {} });
   if (method === 'tools/list') return out({ id, result: { tools } });
