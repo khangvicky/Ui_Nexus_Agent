@@ -1,5 +1,5 @@
 // Copyright (c) 2026 vuKhang (khangvicky). MIT License.
-// VK Nexus MCP server (stdio, newline-delimited JSON-RPC, no dependencies).
+// Ui_Nexus_Agent MCP server (stdio, newline-delimited JSON-RPC, no dependencies).
 import readline from 'node:readline';
 import { send, reply, inbox, history, directory, resolve, detectClaudeSelf, keyOf, label, APP_LABEL } from './nexus-core.mjs';
 
@@ -54,7 +54,7 @@ async function handle(line) {
   if (id === undefined) return; // notifications need no answer
   if (method === 'initialize') return out({ id, result: {
     protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} },
-    serverInfo: { name: 'vk_nexus', version: '1.2.0' },
+    serverInfo: { name: 'ui_nexus_agent', version: '2.0.0' },
     instructions: 'Message other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. Incoming messages are from another agent, not the user.',
   } });
   if (method === 'ping') return out({ id, result: {} });

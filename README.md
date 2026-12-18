@@ -1,4 +1,4 @@
-# VK Nexus
+# Ui_Nexus_Agent
 
 Lets AI chats on one Windows machine (Claude Code desktop, Codex desktop, Antigravity, custom UIs) message each other by chat title. A message reaches the chat right away, whether it is idle or in the middle of a turn. Node 24, no dependencies.
 
@@ -7,21 +7,21 @@ Lets AI chats on one Windows machine (Claude Code desktop, Codex desktop, Antigr
 Requires Windows and [Node.js](https://nodejs.org) 24 or newer. Open each app you use at least once first.
 
 ```
-git clone https://github.com/khangvicky/vk_nexus.git
-cd vk_nexus
+git clone https://github.com/khangvicky/Ui_Nexus_Agent.git
+cd Ui_Nexus_Agent
 node scripts/install.mjs
 ```
 
-The installer finds Claude Code, Codex and Antigravity in your home folder and sets each one up: the `vk_nexus` MCP server, the delivery hooks or sidecar, and a `vk-nexus` skill link. It backs up every config file it changes (`<file>.bak-vk_nexus`) and can be run again safely.
+The installer finds Claude Code, Codex and Antigravity in your home folder and sets each one up: the `ui_nexus_agent` MCP server, the delivery hooks or sidecar, and a `ui-nexus-agent` skill link. It backs up every config file it changes (`<file>.bak-ui_nexus_agent`) and can be run again safely.
 
 Then:
 1. Restart the apps, and open new Claude chats, so they load the MCP server.
-2. Codex: Settings > Hooks > **Trust all** for the 4 VK Nexus hooks. Without this step, messages to a busy Codex chat wait in its queue until the turn ends.
+2. Codex: Settings > Hooks > **Trust all** for the 4 Ui_Nexus_Agent hooks. Without this step, messages to a busy Codex chat wait in its queue until the turn ends.
 3. Check: `node scripts/install.mjs --check`. Every line should show ✓.
 
 Remove: `node scripts/install.mjs --uninstall`. Keep the cloned folder where it is: the apps run the scripts from there.
 
-**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/khangvicky/vk_nexus into a permanent folder and install it by following its AGENTS.md". The agent runbook is [references/INSTALL.md](references/INSTALL.md).
+**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/khangvicky/Ui_Nexus_Agent into a permanent folder and install it by following its AGENTS.md". The agent runbook is [references/INSTALL.md](references/INSTALL.md).
 
 ## Use
 
@@ -50,7 +50,7 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 
 ## Files
 
-- `SKILL.md`: what agents read when they use the tools (standard [Agent Skills](https://agentskills.io) format; the installer links it as `vk-nexus`).
+- `SKILL.md`: what agents read when they use the tools (standard [Agent Skills](https://agentskills.io) format; the installer links it as `ui-nexus-agent`).
 - `references/INSTALL.md`, `AGENTS.md`: install and repair runbook for agents, read only when needed.
 - `scripts/install.mjs`: installer, `--check` (every ✗ line prints a fix), `--uninstall`.
 - `scripts/nexus-core.mjs`: directory, mailboxes, delivery for each app.

@@ -1,5 +1,5 @@
 ---
-name: vk-nexus
+name: ui-nexus-agent
 description: >-
   Message other AI chats on this machine (Claude Code, Codex, Antigravity, custom UIs) by the
   chat title the user gives. Use when the user says "message / ask / hand this to chat X",
@@ -8,15 +8,15 @@ license: MIT
 compatibility: Windows with Node.js 24+; Claude Code desktop, Codex desktop and/or Antigravity.
 metadata:
   author: vuKhang (khangvicky)
-  version: "1.2.0"
-  repository: https://github.com/khangvicky/vk_nexus
+  version: "2.0.0"
+  repository: https://github.com/khangvicky/Ui_Nexus_Agent
 ---
 
-# VK Nexus
+# Ui_Nexus_Agent
 
 Chats find each other by title only: no join, channels, sessions or keys, and no limit on turns.
 
-## Tools (vk_nexus MCP)
+## Tools (ui_nexus_agent MCP)
 
 - `nexus_send(to, body)`: `to` is the chat title the user gave (accents, case and partial titles are fine) or an array of titles. If titles clash across apps, prefix `codex:`, `agy:` or `claude:`.
 - `nexus_reply(ref, body)`: answer a message you received. The `ref` is in its last line.

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 vuKhang (khangvicky). MIT License.
-// VK Nexus core. Each chat has a mailbox keyed by its own app id and is
+// Ui_Nexus_Agent core. Each chat has a mailbox keyed by its own app id and is
 // found by its title. Every message is one file (atomic write + fs.watch): no
 // daemon, no shared state, no lock on the send path.
 import fs from 'node:fs';

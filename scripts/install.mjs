@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// VK Nexus installer. Copyright (c) 2026 vuKhang (khangvicky). MIT License.
+// Ui_Nexus_Agent installer. Copyright (c) 2026 vuKhang (khangvicky). MIT License.
 //   node scripts/install.mjs              install for every app found (Claude Code, Codex, Antigravity)
 //   node scripts/install.mjs --check      verify the install, app by app
 //   node scripts/install.mjs --uninstall  remove everything this installer added
-// Every config file is backed up once (<file>.bak-vk_nexus) before its first change.
+// Every config file is backed up once (<file>.bak-ui_nexus_agent) before its first change.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..').re
 const HOME = os.homedir();
 const NODE = process.execPath.replace(/\\/g, '/');
 const MCP = `${ROOT}/scripts/nexus-mcp.mjs`, CLI = `${ROOT}/scripts/nexus.mjs`;
-const NAME = 'vk_nexus', SKILL = 'vk-nexus', SIDECAR = 'vk-nexus';
+const NAME = 'ui_nexus_agent', SKILL = 'ui-nexus-agent', SIDECAR = 'ui-nexus-agent';
 const P = {
   claudeDir: path.join(HOME, '.claude'), claudeJson: path.join(HOME, '.claude.json'),
   claudeSettings: path.join(HOME, '.claude', 'settings.json'), claudeSkills: path.join(HOME, '.claude', 'skills'),
@@ -26,7 +26,7 @@ const P = {
   agySidecar: path.join(HOME, '.gemini', 'config', 'sidecars', SIDECAR), agySkills: path.join(HOME, '.gemini', 'config', 'skills'),
 };
 const CODEX_EVENTS = [['UserPromptSubmit', 'user_prompt_submit'], ['PostToolUse', 'post_tool_use'], ['Stop', 'stop'], ['Interrupt', 'interrupt']];
-const BEGIN = '# BEGIN VK_NEXUS', END = '# END VK_NEXUS';
+const BEGIN = '# BEGIN UI_NEXUS_AGENT', END = '# END UI_NEXUS_AGENT';
 
 // Hooks run through a shell, so they use `node` from PATH when it is this same Node (no quoting issues).
 const onPath = spawnSync('where', ['node'], { encoding: 'utf8' }).stdout?.split(/\r?\n/)[0]?.trim().replace(/\\/g, '/');
@@ -37,11 +37,11 @@ const ours = cmd => typeof cmd === 'string' && cmd.replace(/\\/g, '/').toLowerCa
 
 const exists = p => fs.existsSync(p);
 const readJson = (f, fb = {}) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (exists(f)) throw new Error(`${f} is not valid JSON: ${e.message}`); return fb; } };
-function backup(f) { if (exists(f) && !exists(`${f}.bak-vk_nexus`)) fs.copyFileSync(f, `${f}.bak-vk_nexus`); }
+function backup(f) { if (exists(f) && !exists(`${f}.bak-ui_nexus_agent`)) fs.copyFileSync(f, `${f}.bak-ui_nexus_agent`); }
 function writeFile(f, text, own = false) { // own: a file only this installer writes, no backup
   if (!own) backup(f);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  const tmp = `${f}.vk_nexus-tmp`;
+  const tmp = `${f}.ui_nexus_agent-tmp`;
   fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, f);
 }
@@ -153,7 +153,7 @@ const apps = {
       }, true);
       writeJson(path.join(P.agySidecar, 'sidecar.json'), {
         command: NODE, args: [CLI, 'agy-deliver'], restart_policy: 'on-failure',
-        display_name: 'VK Nexus delivery', description: 'Delivers VK Nexus messages into Antigravity chats.',
+        display_name: 'Ui_Nexus_Agent delivery', description: 'Delivers Ui_Nexus_Agent messages into Antigravity chats.',
       }, true);
       editJson(P.agyConfig, o => { o.sidecars = { ...o.sidecars, [SIDECAR]: { enabled: true, projectId, schemaVersion: 1 } }; });
       link(P.agySkills);
@@ -208,8 +208,8 @@ function mcpHandshake() {
 // --------------------------------------------------------------------- main
 const mode = process.argv.includes('--uninstall') ? 'uninstall' : process.argv.includes('--check') ? 'check' : 'install';
 const major = Number(process.versions.node.split('.')[0]);
-if (process.platform !== 'win32') console.log('! VK Nexus is built for Windows; other systems are untested.');
-if (major < 24) { console.log(`✗ Node ${process.versions.node}: VK Nexus needs Node 24 or newer.`); process.exit(1); }
+if (process.platform !== 'win32') console.log('! Ui_Nexus_Agent is built for Windows; other systems are untested.');
+if (major < 24) { console.log(`✗ Node ${process.versions.node}: Ui_Nexus_Agent needs Node 24 or newer.`); process.exit(1); }
 const found = Object.entries(apps).filter(([, a]) => a.present());
 if (!found.length && mode !== 'uninstall') { console.log('No Claude Code, Codex or Antigravity data found in your home folder. Open one of the apps once, then run again.'); process.exit(1); }
 
@@ -237,8 +237,8 @@ if (mode === 'check') {
   }
   if (mode === 'install') {
     console.log('\nNext:');
-    console.log('  1. Restart the apps (and open new Claude chats) so they load the vk_nexus MCP server.');
-    if (apps.codex.present()) console.log('  2. Codex: Settings > Hooks > "Trust all" for the 4 VK Nexus hooks (lets mail reach a busy chat).');
+    console.log('  1. Restart the apps (and open new Claude chats) so they load the ui_nexus_agent MCP server.');
+    if (apps.codex.present()) console.log('  2. Codex: Settings > Hooks > "Trust all" for the 4 Ui_Nexus_Agent hooks (lets mail reach a busy chat).');
     console.log('  3. Run: node scripts/install.mjs --check');
   }
 }
