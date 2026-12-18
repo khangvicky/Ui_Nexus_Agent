@@ -44,6 +44,18 @@ check(cfg.userSettings.a === 1 && cfg.sidecars.other && sc?.enabled && fs.exists
 check(['.claude/skills', '.codex/skills', '.gemini/config/skills'].every(d => fs.lstatSync(f(d, 'ui-nexus-agent')).isSymbolicLink()), 'skill linked into all three apps');
 check(fs.existsSync(f('.claude', 'settings.json.bak-ui_nexus_agent')) && json(f('.claude', 'settings.json.bak-ui_nexus_agent')).hooks.SessionStart === undefined, 'original configs backed up');
 
+// Codex trust: a record left from an older hook at the same position is dropped; a valid one survives a rerun.
+const hooksKey = ev => `[hooks.state.'${f('.codex', 'hooks.json')}:${ev}:0:0']`;
+const tomlPath = f('.codex', 'config.toml');
+fs.appendFileSync(tomlPath, `\n${hooksKey('stop')}\ntrusted_hash = "sha256:valid"\n`);
+run();
+check(fs.readFileSync(tomlPath, 'utf8').includes(hooksKey('stop')), 'rerun keeps a trust record for an unchanged hook');
+const hj = json(f('.codex', 'hooks.json'));
+hj.hooks.Stop[0].hooks[0].timeout = 99; // an older version of our hook at that position
+fs.writeFileSync(f('.codex', 'hooks.json'), JSON.stringify(hj));
+run();
+check(!fs.readFileSync(tomlPath, 'utf8').includes(hooksKey('stop')), 'trust record of a replaced hook is dropped');
+
 const chk = run('--check');
 check(/✓ Node .*MCP server starts/.test(chk.stdout) && /✗ hooks trusted in Codex/.test(chk.stdout) && /1 chat title/.test(chk.stdout), '--check reports each item, including untrusted Codex hooks');
 

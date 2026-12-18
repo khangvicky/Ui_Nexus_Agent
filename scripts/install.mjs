@@ -104,8 +104,7 @@ const apps = {
     install() {
       const block = [BEGIN, `[mcp_servers.${NAME}]`, `command = ${JSON.stringify(NODE)}`, `args = [${JSON.stringify(MCP)}]`,
         'startup_timeout_sec = 10', 'tool_timeout_sec = 3700', '', `[mcp_servers.${NAME}.env]`, "NEXUS_APP = 'codex'", END].join('\n');
-      const toml = exists(P.codexToml) ? fs.readFileSync(P.codexToml, 'utf8') : '';
-      writeFile(P.codexToml, stripBlock(toml).replace(/\s*$/, '\n\n') + block + '\n');
+      const before = hookDefs(readJson(P.codexHooks).hooks);
       editJson(P.codexHooks, o => {
         o.hooks ||= {};
         for (const [ev] of CODEX_EVENTS) {
@@ -113,6 +112,12 @@ const apps = {
           o.hooks[ev] = hookList(o.hooks[ev], codexCmd, { group: ev === 'PostToolUse' ? { matcher: '.*' } : {}, hook }, true);
         }
       });
+      // Codex keeps a trust record per hook position. Where our hook now differs from what was there,
+      // drop that record, so Codex asks the user to trust it again and --check does not report stale trust.
+      const after = hookDefs(readJson(P.codexHooks).hooks);
+      const changed = [...after].filter(([k, def]) => before.get(k) !== def).map(([k]) => k);
+      const toml = exists(P.codexToml) ? fs.readFileSync(P.codexToml, 'utf8') : '';
+      writeFile(P.codexToml, stripTrust(stripBlock(toml), changed).replace(/\s*$/, '\n\n') + block + '\n');
       link(P.codexSkills);
     },
     uninstall() {
@@ -173,7 +178,11 @@ const apps = {
       const cfg = readJson(P.agyConfig).sidecars?.[SIDECAR];
       const sc = readJson(path.join(P.agySidecar, 'sidecar.json'));
       const log = path.join(ROOT, 'data', 'agy-deliver.log');
-      const started = exists(log) && /"event":"start"[^\n]*"env_ok":true/.test(fs.readFileSync(log, 'utf8').split('\n').slice(-50).join('\n'));
+      // Only a start logged after the sidecar was (re)registered counts, not one from an older setup.
+      const since = (() => { try { return fs.statSync(path.join(P.agySidecar, 'sidecar.json')).mtimeMs; } catch { return Infinity; } })();
+      const started = exists(log) && fs.readFileSync(log, 'utf8').split('\n').slice(-200).some(l => {
+        try { const e = JSON.parse(l); return e.event === 'start' && e.env_ok && Date.parse(e.at) > since; } catch { return false; }
+      });
       return [
         ['MCP server in ~/.gemini/config/mcp_config.json', readJson(P.agyMcp).mcpServers?.[NAME]?.args?.[0] === MCP, RUN],
         ['delivery sidecar registered', Boolean(cfg?.enabled && exists(path.join(P.agyProjects, `${cfg.projectId}.json`)) && sc.args?.[0] === CLI), RUN],
@@ -183,6 +192,25 @@ const apps = {
     },
   },
 };
+// Codex trust keys look like `<hooks.json path>:<event_snake>:<group>:<hook>`; map each to its hook definition.
+function hookDefs(hooks = {}) {
+  const out = new Map();
+  for (const [ev, snake] of CODEX_EVENTS) (hooks[ev] || []).forEach((g, gi) => (g.hooks || []).forEach((h, hi) =>
+    out.set(`${P.codexHooks}:${snake}:${gi}:${hi}`, JSON.stringify({ matcher: g.matcher, ...h }))));
+  return out;
+}
+function stripTrust(toml, keys) {
+  if (!keys.length) return toml;
+  const lines = toml.split(/\r?\n/), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (keys.some(k => lines[i].trim() === `[hooks.state.'${k}']`)) {
+      while (i + 1 < lines.length && lines[i + 1].trim() && !lines[i + 1].trim().startsWith('[')) i++;
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  return out.join('\n');
+}
 function stripBlock(toml) {
   const a = toml.indexOf(BEGIN), b = toml.indexOf(END);
   return a < 0 || b < a ? toml : (toml.slice(0, a).replace(/\s*$/, '\n') + toml.slice(b + END.length).replace(/^\s*/, '')).replace(/^\n+$/, '');
