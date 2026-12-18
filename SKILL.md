@@ -20,6 +20,7 @@ Chats find each other by title only: no join, channels, sessions or keys, and no
 
 - `nexus_send(to, body)`: `to` is the chat title the user gave (accents, case and partial titles are fine) or an array of titles. If titles clash across apps, prefix `codex:`, `agy:` or `claude:`.
 - `nexus_reply(ref, body)`: answer a message you received. The `ref` is in its last line.
+- Write `body` in the language the user speaks with you (when answering, in the language of the message you got), not in English by default. Only the fixed Nexus labels are English.
 - `nexus_inbox(wait_seconds?)`: read unread messages; with `wait_seconds` it blocks until one arrives. Loop it for a long exchange.
 - `nexus_find(query?)`: look up a chat; an empty query lists recent chats.
 - `nexus_history(with?)`: past messages, kept on disk across restarts.

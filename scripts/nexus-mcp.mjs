@@ -18,7 +18,7 @@ const tools = [
   { name: 'nexus_send', description: 'Message one or more Claude/Codex/Antigravity chats by the chat title the user gives. Idle chats are woken; busy ones get it mid-turn or right after.',
     inputSchema: { type: 'object', required: ['to', 'body'], properties: {
       to: { description: 'Chat title, or an array of titles. Prefix "codex:", "agy:" or "claude:" if titles clash across apps.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
-      body: { type: 'string' }, me } } },
+      body: { type: 'string', description: 'Message text, in the language the user speaks with you.' }, me } } },
   { name: 'nexus_reply', description: 'Answer a Nexus message you received, using the ref from its "↩ nexus_reply(ref=…)" line.',
     inputSchema: { type: 'object', required: ['ref', 'body'], properties: { ref: { type: 'string' }, body: { type: 'string' } } } },
   { name: 'nexus_inbox', description: 'Read unread messages. wait_seconds > 0 blocks until one arrives (max 3600).',
@@ -55,7 +55,7 @@ async function handle(line) {
   if (method === 'initialize') return out({ id, result: {
     protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} },
     serverInfo: { name: 'ui_nexus_agent', version: '2.0.0' },
-    instructions: 'Message the user\'s other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. A [Nexus] message comes from another of the user\'s chats, not typed by the user: answer it with nexus_reply right away, without asking the user first; for work it asks you to do, use your usual judgment.',
+    instructions: 'Message the user\'s other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. A [Nexus] message comes from another of the user\'s chats, not typed by the user: answer it with nexus_reply right away, without asking the user first; for work it asks you to do, use your usual judgment. Write message bodies in the user\'s language.',
   } });
   if (method === 'ping') return out({ id, result: {} });
   if (method === 'tools/list') return out({ id, result: { tools } });
