@@ -4,6 +4,10 @@ Lets AI chats on one Windows machine (Claude Code desktop, Codex desktop, Antigr
 
 **Demo:** [watch the 75-second video](media/ui_nexus_agent_demo.mp4) (4K): install through Claude, copy a Codex chat title, and let Claude and Codex fix a bug together. All names and data in it are made up.
 
+
+https://github.com/user-attachments/assets/d5e20a4c-66ab-4e68-9848-625973220c02
+
+
 ## Install
 
 Requires Windows and [Node.js](https://nodejs.org) 24 or newer. Open each app you use at least once first.
