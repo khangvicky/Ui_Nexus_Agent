@@ -21,7 +21,7 @@ Then:
 
 Remove: `node scripts/install.mjs --uninstall`. Keep the cloned folder where it is: the apps run the scripts from there.
 
-**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/khangvicky/vk_nexus, run `node scripts/install.mjs`, then `node scripts/install.mjs --check`, and tell me what is left to do".
+**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/khangvicky/vk_nexus into a permanent folder and install it by following its AGENTS.md". The agent runbook is [references/INSTALL.md](references/INSTALL.md).
 
 ## Use
 
@@ -50,7 +50,9 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 
 ## Files
 
-- `scripts/install.mjs`: installer, `--check`, `--uninstall`.
+- `SKILL.md`: what agents read when they use the tools (standard [Agent Skills](https://agentskills.io) format; the installer links it as `vk-nexus`).
+- `references/INSTALL.md`, `AGENTS.md`: install and repair runbook for agents, read only when needed.
+- `scripts/install.mjs`: installer, `--check` (every ✗ line prints a fix), `--uninstall`.
 - `scripts/nexus-core.mjs`: directory, mailboxes, delivery for each app.
 - `scripts/nexus-mcp.mjs`: MCP server (5 tools).
 - `scripts/nexus.mjs`: CLI and the hook and sidecar entry points.

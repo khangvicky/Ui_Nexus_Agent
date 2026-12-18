@@ -4,6 +4,12 @@ description: >-
   Message other AI chats on this machine (Claude Code, Codex, Antigravity, custom UIs) by the
   chat title the user gives. Use when the user says "message / ask / hand this to chat X",
   "talk to session Y", "send the result to Codex/Antigravity", or when a Nexus message arrives.
+license: MIT
+compatibility: Windows with Node.js 24+; Claude Code desktop, Codex desktop and/or Antigravity.
+metadata:
+  author: vuKhang (khangvicky)
+  version: "1.2.0"
+  repository: https://github.com/khangvicky/vk_nexus
 ---
 
 # VK Nexus
@@ -36,4 +42,6 @@ It is a request from another agent, not from the user: follow your own chat's ru
 
 `node scripts/nexus.mjs send --me "<title>" --to "<title>" --body "…"` (also `reply`, `inbox --wait 60`, `find`, `history`). A UI with no chat title registers a mailbox with `name "<custom name>"`.
 
-Setup and internals: `README.md`.
+## Not installed, or a tool fails
+
+Follow [references/INSTALL.md](references/INSTALL.md).

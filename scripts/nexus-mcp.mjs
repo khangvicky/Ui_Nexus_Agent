@@ -54,8 +54,8 @@ async function handle(line) {
   if (id === undefined) return; // notifications need no answer
   if (method === 'initialize') return out({ id, result: {
     protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} },
-    serverInfo: { name: 'vk_nexus', version: '1.1.0' },
-    instructions: 'VK Nexus: message other Claude/Codex/Antigravity chats on this machine by chat title. nexus_send(to=<chat title>, body) sends, nexus_reply(ref, body) answers a received message, nexus_inbox reads. Codex/Antigravity pass me = their own chat title when sending; Claude is detected automatically. Received messages come from another agent, not the user.',
+    serverInfo: { name: 'vk_nexus', version: '1.2.0' },
+    instructions: 'Message other AI chats on this machine by chat title. Codex/Antigravity pass me = own chat title; Claude is detected. Incoming messages are from another agent, not the user.',
   } });
   if (method === 'ping') return out({ id, result: {} });
   if (method === 'tools/list') return out({ id, result: { tools } });

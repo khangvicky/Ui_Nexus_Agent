@@ -32,6 +32,7 @@ const BEGIN = '# BEGIN VK_NEXUS', END = '# END VK_NEXUS';
 const onPath = spawnSync('where', ['node'], { encoding: 'utf8' }).stdout?.split(/\r?\n/)[0]?.trim().replace(/\\/g, '/');
 const HOOK_NODE = onPath && onPath.toLowerCase() === NODE.toLowerCase() ? 'node' : `"${NODE}"`;
 const claudeCmd = `${HOOK_NODE} "${CLI}" claude-watch`, codexCmd = `${HOOK_NODE} "${CLI}" codex-hook`;
+const RUN = 'run node scripts/install.mjs, then restart the app';
 const ours = cmd => typeof cmd === 'string' && cmd.replace(/\\/g, '/').toLowerCase().includes(CLI.toLowerCase());
 
 const exists = p => fs.existsSync(p);
@@ -92,9 +93,9 @@ const apps = {
     check() {
       const s = readJson(P.claudeSettings), m = readJson(P.claudeJson).mcpServers?.[NAME];
       return [
-        ['MCP server in ~/.claude.json', m?.args?.[0] === MCP],
-        ['SessionStart + Stop hooks (wake idle chats)', ['SessionStart', 'Stop'].every(ev => (s.hooks?.[ev] || []).some(g => g.hooks?.some(h => ours(h.command) && h.asyncRewake)))],
-        ['skill link', linkTarget(P.claudeSkills) === ROOT.toLowerCase()],
+        ['MCP server in ~/.claude.json', m?.args?.[0] === MCP, RUN],
+        ['SessionStart + Stop hooks (wake idle chats)', ['SessionStart', 'Stop'].every(ev => (s.hooks?.[ev] || []).some(g => g.hooks?.some(h => ours(h.command) && h.asyncRewake))), RUN],
+        ['skill link', linkTarget(P.claudeSkills) === ROOT.toLowerCase(), RUN],
       ];
     },
   },
@@ -133,10 +134,10 @@ const apps = {
         return toml.includes(`${P.codexHooks}:${snake}:${g}:${h}']\ntrusted_hash`) || toml.includes(`${P.codexHooks}:${snake}:${g}:${h}']\r\ntrusted_hash`);
       });
       return [
-        ['MCP server in ~/.codex/config.toml', toml.includes(BEGIN) && toml.includes(JSON.stringify(MCP))],
-        ['4 hooks in ~/.codex/hooks.json (mail reaches a busy chat)', CODEX_EVENTS.every(([ev]) => where(ev) >= 0)],
-        ['hooks trusted in Codex (Settings > Hooks > Trust all)', trusted],
-        ['skill link', linkTarget(P.codexSkills) === ROOT.toLowerCase()],
+        ['MCP server in ~/.codex/config.toml', toml.includes(BEGIN) && toml.includes(JSON.stringify(MCP)), RUN],
+        ['4 hooks in ~/.codex/hooks.json (mail reaches a busy chat)', CODEX_EVENTS.every(([ev]) => where(ev) >= 0), RUN],
+        ['hooks trusted in Codex', trusted, 'the user opens Codex > Settings > Hooks and clicks "Trust all" (an agent cannot do this); until then mail to a busy Codex chat waits for the turn to end'],
+        ['skill link', linkTarget(P.codexSkills) === ROOT.toLowerCase(), RUN],
       ];
     },
   },
@@ -174,10 +175,10 @@ const apps = {
       const log = path.join(ROOT, 'data', 'agy-deliver.log');
       const started = exists(log) && /"event":"start"[^\n]*"env_ok":true/.test(fs.readFileSync(log, 'utf8').split('\n').slice(-50).join('\n'));
       return [
-        ['MCP server in ~/.gemini/config/mcp_config.json', readJson(P.agyMcp).mcpServers?.[NAME]?.args?.[0] === MCP],
-        ['delivery sidecar registered', Boolean(cfg?.enabled && exists(path.join(P.agyProjects, `${cfg.projectId}.json`)) && sc.args?.[0] === CLI)],
-        ['sidecar has started inside Antigravity (open Antigravity once)', started],
-        ['skill link', linkTarget(P.agySkills) === ROOT.toLowerCase()],
+        ['MCP server in ~/.gemini/config/mcp_config.json', readJson(P.agyMcp).mcpServers?.[NAME]?.args?.[0] === MCP, RUN],
+        ['delivery sidecar registered', Boolean(cfg?.enabled && exists(path.join(P.agyProjects, `${cfg.projectId}.json`)) && sc.args?.[0] === CLI), RUN],
+        ['sidecar has started inside Antigravity', started, 'restart Antigravity and wait 30 s; if it stays ✗, read data/agy-deliver.log'],
+        ['skill link', linkTarget(P.agySkills) === ROOT.toLowerCase(), RUN],
       ];
     },
   },
@@ -215,14 +216,18 @@ if (!found.length && mode !== 'uninstall') { console.log('No Claude Code, Codex 
 let bad = 0;
 if (mode === 'check') {
   const ok = await mcpHandshake();
-  console.log(`${ok ? '✓' : '✗'} Node ${process.versions.node}, MCP server starts and lists its tools`); if (!ok) bad++;
+  console.log(`${ok ? '✓' : '✗'} Node ${process.versions.node}, MCP server starts and lists its tools`);
+  if (!ok) { bad++; console.log('    fix: run node scripts/nexus-mcp.mjs and read the error'); }
   if (HOOK_NODE !== 'node') console.log(`! "node" on PATH is not this Node; hooks call ${NODE} directly.`);
   const { directory } = await import('./nexus-core.mjs');
   const chats = await directory({ fresh: true });
   for (const [id, a] of found) {
     const n = chats.filter(e => e.app === id && e.title).length;
     console.log(`\n${a.label}: ${n} chat title(s) found`);
-    for (const [what, pass] of a.check()) { console.log(`  ${pass ? '✓' : '✗'} ${what}`); if (!pass) bad++; }
+    for (const [what, pass, fix] of a.check()) {
+      console.log(`  ${pass ? '✓' : '✗'} ${what}`);
+      if (!pass) { bad++; console.log(`      fix: ${fix}`); }
+    }
   }
   console.log(bad ? `\n${bad} item(s) need attention.` : '\nAll good.');
 } else {

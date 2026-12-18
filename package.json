@@ -1,6 +1,6 @@
 {
   "name": "vk_nexus",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Let AI chats on one machine (Claude Code, Codex, Antigravity) message each other by chat title.",
   "type": "module",
   "private": true,
