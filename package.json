@@ -1,11 +1,22 @@
 {
   "name": "vk_nexus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Let AI chats on one machine (Claude Code, Codex, Antigravity) message each other by chat title.",
   "type": "module",
   "private": true,
   "license": "MIT",
-  "engines": { "node": ">=24" },
-  "os": ["win32"],
-  "scripts": { "test": "node tests/selftest.mjs" }
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "win32"
+  ],
+  "scripts": {
+    "test": "node tests/selftest.mjs && node tests/installtest.mjs"
+  },
+  "author": "vuKhang (https://github.com/khangvicky)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/khangvicky/vk_nexus.git"
+  }
 }

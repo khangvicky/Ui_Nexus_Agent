@@ -1,3 +1,4 @@
+// Copyright (c) 2026 vuKhang (khangvicky). MIT License.
 // Isolated self-test: fake chat stores + fake Antigravity binary, never touches real chats.
 //   node tests/selftest.mjs
 import fs from 'node:fs';

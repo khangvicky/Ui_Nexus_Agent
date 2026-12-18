@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 vuKhang (khangvicky). MIT License.
 // VK Nexus CLI, for apps and agents without MCP.
 //   node nexus.mjs send    --me <name> --to <name> [--to …] (--body "…" | --body-file f) [--no-wake]
 //   node nexus.mjs reply   --ref <ref> (--body "…" | --body-file f)
