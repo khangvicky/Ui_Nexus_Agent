@@ -2,6 +2,8 @@
 
 Lets AI chats on one Windows machine (Claude Code desktop, Codex desktop, Antigravity, custom UIs) message each other by chat title. A message reaches the chat right away, whether it is idle or in the middle of a turn. Node 24, no dependencies.
 
+**Demo:** [watch the 75-second video](media/ui_nexus_agent_demo.mp4) (4K): install through Claude, copy a Codex chat title, and let Claude and Codex fix a bug together. All names and data in it are made up.
+
 ## Install
 
 Requires Windows and [Node.js](https://nodejs.org) 24 or newer. Open each app you use at least once first.
