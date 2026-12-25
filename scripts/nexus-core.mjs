@@ -9,6 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { CURSOR_AUTO, cursorDb, cursorLive, cursorPipes, cursorRefused, cursorSend, cursorWorking } from './cursor.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(here, 'nexus.mjs');
@@ -19,12 +20,15 @@ const SOURCES = {
   claude: process.env.NEXUS_CLAUDE_DIRS?.split(';') ?? [path.join(LOCAL, 'Claude-Data'), path.join(process.env.APPDATA || '', 'Claude')],
   codex: process.env.NEXUS_CODEX_INDEX || path.join(HOME, '.codex', 'session_index.jsonl'),
   agy: process.env.NEXUS_AGY_DIR || path.join(HOME, '.gemini', 'antigravity', 'annotations'),
+  opencode: process.env.NEXUS_OPENCODE_DB || path.join(HOME, '.local', 'share', 'opencode', 'opencode.db'),
+  cursor: process.env.NEXUS_CURSOR_DB || path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'Cursor', 'User', 'globalStorage', 'state.vscdb'),
 };
-export const APP_LABEL = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', name: 'custom name' };
-const APP_ALIAS = { claude: 'claude', codex: 'codex', agy: 'agy', antigravity: 'agy', name: 'name' };
-// Codex/Antigravity get the wake text as a command-line argument (Windows caps the whole line at 32767
-// chars, quotes get escaped); Claude gets it through the hook's stderr, which has no such cap.
-const CMDLINE_TEXT_LIMIT = 26000;
+export const APP_LABEL = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode', cursor: 'Cursor', name: 'custom name' };
+const APP_ALIAS = { claude: 'claude', codex: 'codex', agy: 'agy', antigravity: 'agy', opencode: 'opencode', oc: 'opencode', cursor: 'cursor', name: 'name' };
+// Codex, Antigravity and OpenCode get the wake text as a command-line argument, and Windows caps the whole line
+// at 32767 chars; Claude gets it through the hook's stderr, which has no such cap.
+const CMDLINE_TEXT_LIMIT = 26000, CMDLINE_CAP = 32000;
+const cmdSize = args => args.reduce((n, a) => n + a.length + 3 + (a.match(/["\\]/g)?.length || 0), 0); // quotes and backslashes are escaped
 
 export const norm = s => String(s ?? '').replace(/[đĐ]/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -57,10 +61,10 @@ function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
-function run(exe, args, timeout = 30000) {
+function run(exe, args, timeout = 30000, cwd = undefined) {
   return new Promise(res => {
     let out = '';
-    const c = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let c; try { c = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], cwd }); } catch (e) { return res({ code: -1, out: e.message }); }
     const keep = d => { if (out.length < 8000) out += d; };
     c.stdout.on('data', keep); c.stderr.on('data', keep);
     const t = setTimeout(() => c.kill(), timeout);
@@ -150,6 +154,41 @@ async function scanAgy() {
     return [{ app: 'agy', id: e.name.slice(0, -6), title, active: st.mtimeMs }];
   })))).flat();
 }
+// OpenCode 2.x keeps its sessions in SQLite (node:sqlite is built into Node 24); sub-agent sessions are left out.
+let ocCache = { sig: '', list: [] };
+async function scanOpenCode() {
+  const sig = (await Promise.all(['', '-wal'].map(x => fsp.stat(SOURCES.opencode + x).then(st => `${st.mtimeMs}:${st.size}`, () => '-')))).join('|');
+  if (sig.startsWith('-')) return [];
+  if (sig === ocCache.sig) return ocCache.list;
+  let list = [];
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(SOURCES.opencode, { readOnly: true });
+    try {
+      list = db.prepare('SELECT id, title, time_updated, time_archived FROM session_v2 WHERE parent_id IS NULL').all()
+        .map(r => ({ app: 'opencode', id: r.id, title: r.title || '', archived: Boolean(r.time_archived), active: Number(r.time_updated) || 0 }));
+    } finally { db.close(); }
+  } catch { return ocCache.list; } // busy or an unknown schema: keep the last good list
+  ocCache = { sig, list };
+  return list;
+}
+// Cursor: live from its daemon. While Cursor is closed: the last live list, else its state database.
+const CURSOR_CACHE = () => path.join(DATA, 'cursor-sessions.json');
+let curCache = { at: 0, list: [] };
+async function scanCursor() {
+  if (Date.now() - curCache.at < 1500) return curCache.list;
+  const live = await cursorLive().catch(() => null), prev = await readJson(CURSOR_CACHE(), {});
+  let list = live;
+  if (live) { // Cursor forgets a chat's model when it restarts, so remember it.
+    const next = Object.fromEntries(live.map(s => [s.id, { title: s.title, active: s.active, model: s.model || prev[s.id]?.model }]));
+    if (JSON.stringify(next) !== JSON.stringify(prev)) await writeAtomic(CURSOR_CACHE(), next).catch(() => {});
+  } else {
+    list = Object.entries(prev).map(([id, v]) => ({ id, ...v }));
+    if (!list.length) list = await cursorDb(SOURCES.cursor);
+  }
+  curCache = { at: Date.now(), list: list.map(s => ({ app: 'cursor', id: s.id, title: s.title || '', active: s.active || 0 })) };
+  return curCache.list;
+}
 async function scanNames() {
   return Object.entries(await readJson(path.join(DATA, 'names.json'), {}))
     .map(([id, v]) => ({ app: 'name', id, title: v.title, active: v.seen || 0 }));
@@ -157,7 +196,7 @@ async function scanNames() {
 let dirCache = { at: 0, list: [] };
 export async function directory({ fresh = false } = {}) {
   if (fresh || Date.now() - dirCache.at > 2000) {
-    dirCache = { at: Date.now(), list: (await Promise.all([scanClaude(), scanCodex(), scanAgy(), scanNames()])).flat() };
+    dirCache = { at: Date.now(), list: (await Promise.all([scanClaude(), scanCodex(), scanAgy(), scanOpenCode(), scanCursor(), scanNames()])).flat() };
   }
   return dirCache.list;
 }
@@ -177,7 +216,9 @@ export async function resolve(query, { fresh = false } = {}) {
   if (byId) return byId;
   const nq = norm(q), words = nq.split(' ');
   if (!nq) throw err(`Invalid name "${query}".`);
-  const exact = pool.filter(e => norm(e.title) === nq).sort(byRecent);
+  let exact = pool.filter(e => norm(e.title) === nq).sort(byRecent);
+  // A Cursor agent without the MCP server may have registered its chat's title as a custom name: the real chat wins.
+  if (exact.some(e => e.app === 'cursor')) exact = exact.filter(e => e.app !== 'name');
   if (exact.length) return { ...exact[0], others: exact.slice(1, 6).map(brief) };
   const partial = pool.filter(e => { const t = norm(e.title); return t.includes(nq) || words.every(w => t.includes(w)); }).sort(byRecent);
   if (partial.length === 1) return partial[0];
@@ -203,17 +244,18 @@ export async function registerName(name) {
 let seq = 0;
 const newId = () => `${String(Date.now()).padStart(14, '0')}-${process.pid}-${(seq++).toString(36)}`;
 
-export async function send({ from, to, body, wake = true }) {
+export async function send({ from, to, body, wake = true, notice = false }) {
   if (!body) throw err('Missing message body.');
   const sender = await resolve(from);
   const results = [];
   for (const target of await Promise.all([].concat(to).map(t => resolve(t)))) {
     const key = keyOf(target);
-    const msg = { id: newId(), at: new Date().toISOString(), from: pub(sender), to: pub(target), body: String(body) };
+    const msg = { id: newId(), at: new Date().toISOString(), from: pub(sender), to: pub(target), body: String(body), ...(notice && { notice }) };
     await writeAtomic(path.join(box(key, 'inbox'), `${msg.id}.json`), msg);
     writeAtomic(path.join(box(keyOf(sender), 'sent'), `${msg.id}.json`), msg).catch(() => {});
     const r = { to: label(target), key, id: msg.id, delivery: await delivery(target, wake) };
-    if (r.delivery === 'inbox' && wake) r.hint = 'The chat cannot be woken right now (app closed?): the message waits and is delivered when the chat opens.';
+    if (r.delivery === 'inbox' && wake) r.hint = 'Its app cannot be reached right now (closed?): the message waits and is delivered when that app runs again.';
+    if (r.delivery === 'asleep') await wakeSleepingClaude(r, sender, target, notice);
     if (target.others?.length) r.same_title = target.others;
     results.push(r);
   }
@@ -223,9 +265,11 @@ async function delivery(target, wake) {
   const key = keyOf(target);
   if (await isLive(key)) return 'live'; // the chat is inside nexus_inbox(wait) right now
   if (!wake) return 'inbox';
-  if (target.app === 'codex') { spawnWaker(key); return 'wake'; }
+  // OpenCode or Cursor closed: its own MCP server delivers the mail when it opens again.
+  if ((target.app === 'opencode' && !(await ocRunning(3000))) || (target.app === 'cursor' && !cursorPipes().length)) return 'inbox';
+  if (['codex', 'opencode', 'cursor'].includes(target.app)) { spawnWaker(key); return 'wake'; }
   if (target.app === 'agy') return alive(await readPid(AGY_LOCK())) ? 'wake' : 'inbox'; // the sidecar picks it up
-  if (target.app === 'claude') return alive(await readPid(watchLock(key))) ? 'wake' : 'inbox'; // the hook picks it up
+  if (target.app === 'claude') return alive(await readPid(watchLock(key))) ? 'wake' : 'asleep'; // the hook picks it up
   return 'inbox';
 }
 
@@ -254,7 +298,8 @@ export async function history(me, { peer = null, limit = 20 } = {}) {
   const key = keyOf(self);
   const other = peer ? keyOf(await resolve(peer)) : null;
   const files = [];
-  for (const sub of ['inbox', 'read', 'sent']) for (const n of (await listMsgs(box(key, sub))).slice(-limit * 4)) files.push({ n, sub });
+  // With a peer filter its messages can sit far behind other traffic, so look further back.
+  for (const sub of ['inbox', 'read', 'sent']) for (const n of (await listMsgs(box(key, sub))).slice(other ? -2000 : -limit * 4)) files.push({ n, sub });
   files.sort((a, b) => (a.n < b.n ? 1 : -1)); // newest first
   const out = [];
   for (const f of files) {
@@ -273,6 +318,7 @@ export async function mailText(key, msgs, { tag = '[Nexus] ', limit = CMDLINE_TE
   let budget = limit;
   const blocks = [], refs = new Map();
   for (const m of msgs) {
+    if (m.wakeRequest) { blocks.push(tag + m.body); continue; } // Nexus itself: nothing to reply to
     let body = m.body;
     if (body.length > budget) {
       const file = path.join(DATA, 'blobs', `${m.id}.txt`);
@@ -284,7 +330,7 @@ export async function mailText(key, msgs, { tag = '[Nexus] ', limit = CMDLINE_TE
     blocks.push(`${tag}Message from «${m.from.title}» (${APP_LABEL[m.from.app] || m.from.app}, another agent):\n${body}`);
   }
   const lines = [...refs.values()].map(r => `↩ ${refs.size > 1 ? `«${r.title}»: ` : ''}nexus_reply(ref="${r.ref}", body="…")`);
-  return [...blocks, lines.join('\n')].join('\n\n');
+  return [...blocks, ...(lines.length ? [lines.join('\n')] : [])].join('\n\n');
 }
 async function makeRef(me, to) {
   const ref = crypto.createHash('sha1').update(`${me}|${to}`).digest('hex').slice(0, 6);
@@ -296,6 +342,39 @@ export async function reply({ ref, body }) {
   const r = await readJson(path.join(DATA, 'refs', `${String(ref ?? '').replace(/[^0-9a-f]/gi, '')}.json`));
   if (!r) throw err(`Unknown ref "${ref}". Use nexus_send(to=<chat name>) instead.`);
   return send({ from: r.me, to: r.to, body });
+}
+
+// ---------------------------------------------------- a sleeping Claude chat
+// A Claude chat whose process is not running (app restarted, or idle for a day) has no hook to wake it, and the
+// app has no interface for outside programs. Its own session tools can: a Claude sender wakes it itself. For other
+// senders Nexus asks the chat named "Nexus Relay", which the user sets up and instructs once (see README). No
+// other chat is ever asked: an agent rightly refuses such a request when its user never told it to do this.
+async function claudeRelay(targetId) {
+  for (const e of (await directory()).filter(e => e.app === 'claude' && !e.archived && e.id !== targetId && norm(e.title) === 'nexus relay').sort(byRecent))
+    if (alive(await readPid(watchLock(keyOf(e))))) return e;
+  return null;
+}
+async function wakeSleepingClaude(r, sender, target, notice) {
+  const tool = `SendMessage with to: "${target.id}" (or mcp__ccd_session_mgmt__send_message with that session_id)`;
+  if (sender.app === 'claude') {
+    r.hint = `«${target.title}» is asleep. Wake it now: send it one short message with ${tool}, for example "Nexus: you have mail waiting." Your Nexus message then reaches it by itself.`;
+    return;
+  }
+  const relay = !notice && await claudeRelay(target.id);
+  if (!relay) {
+    r.delivery = 'inbox';
+    r.hint = 'That Claude chat is asleep and no running "Nexus Relay" chat can wake it: the message waits until something is sent in that chat.';
+    return;
+  }
+  r.delivery = 'relayed';
+  r.hint = `That chat was asleep: «${relay.title}» was asked to wake it.`;
+  const mark = path.join(DATA, 'wake-requests', `${safe(keyOf(target))}.json`);
+  const last = await readJson(mark);
+  if (last && Date.now() - last.at < 120e3) return; // asked a moment ago
+  await writeAtomic(mark, { at: Date.now() });
+  const msg = { id: newId(), at: new Date().toISOString(), from: { key: 'name:nexus', app: 'name', title: 'Nexus' }, to: pub(relay), wakeRequest: true,
+    body: `[Nexus] Automatic wake request: the Claude chat «${target.title}» has mail waiting and is asleep. Send it one short message with ${tool}: "Nexus: you have mail waiting." Do only that, then carry on; no reply to this request.` };
+  await writeAtomic(path.join(box(keyOf(relay), 'inbox'), `${msg.id}.json`), msg);
 }
 
 // ---------------------------------------------------- wake Codex/Antigravity
@@ -315,6 +394,28 @@ async function acquire(file) {
   }
   return false;
 }
+const logWake = o => fsp.appendFile(path.join(DATA, 'wake.log'), JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n').catch(() => {});
+// Per app: its own program, the arguments for a text, and how the output says "accepted".
+const COMMANDS = {
+  codex: async id => ({ exe: await codexExe(), args: t => ['queue', '--thread', id, '--message', t + CODEX_REPLY_NOTE], ok: out => /queued message/i.test(out) }),
+  agy: async id => ({ exe: agyExe(), args: t => ['agentapi', 'send-message', id, t], ok: out => !/"error"/i.test(out) }),
+  opencode: async id => ({ exe: await ocExe(), cwd: DATA, ok: out => !/^\s*error\b/i.test(out),
+    args: t => ['api', 'session.prompt', '--param', `sessionID=${id}`, '--data', JSON.stringify({ text: t + CODEX_REPLY_NOTE, delivery: 'steer' })] }),
+};
+async function sendByCommand(app, key, id, msgs) {
+  const { exe, args, ok, cwd } = await COMMANDS[app](id);
+  let limit = CMDLINE_TEXT_LIMIT, line;
+  // Too long for one command line: leave the later half for the next round, or shorten a lone message (its full text goes to a file).
+  for (;;) {
+    line = args(await mailText(key, msgs, { limit }));
+    if (cmdSize(line) < CMDLINE_CAP) break;
+    if (msgs.length > 1) await untake(key, msgs.splice(Math.ceil(msgs.length / 2)));
+    else if (limit > 500) limit /= 2;
+    else break;
+  }
+  const r = await run(exe, line, 30000, cwd), accepted = r.code === 0 && ok(r.out);
+  return { ...r, ok: accepted, out: accepted ? 'accepted' : r.out }; // the answer can repeat the message, which must not end up in wake.log
+}
 export async function wakeLoop(key) {
   const [app, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
   const lock = path.join(DATA, 'mail', safe(key), 'wake.lock');
@@ -329,13 +430,14 @@ export async function wakeLoop(key) {
         if (await isLive(key)) return last;
         // A Codex turn in progress gets the mail from its own hooks (next tool call or turn end), not a queued turn.
         if (app === 'codex' && await codexBusy(id)) return last;
+        // OpenCode's service or Cursor's daemon is not running: the mail waits.
+        const closed = (app === 'opencode' && !(await ocRunning()) && 'OpenCode service is not running') || (app === 'cursor' && !cursorPipes().length && 'Cursor is not running');
+        if (closed) { await logWake({ key, ok: false, out: closed }); return { ok: false, code: 0, out: closed }; }
         const msgs = await take(key, await listMsgs(dir)); // taken first, so a hook can never deliver it twice
         if (!msgs.length) break;
-        const text = await mailText(key, msgs) + (app === 'codex' ? CODEX_REPLY_NOTE : '');
-        const r = app === 'agy' ? await run(agyExe(), ['agentapi', 'send-message', id, text])
-          : await run(await codexExe(), ['queue', '--thread', id, '--message', text]);
-        last = { ok: r.code === 0 && (app === 'agy' ? !/"error"/i.test(r.out) : /queued message/i.test(r.out)), code: r.code, out: r.out.slice(0, 300) };
-        await fsp.appendFile(path.join(DATA, 'wake.log'), JSON.stringify({ at: new Date().toISOString(), key, n: msgs.length, ...last }) + '\n').catch(() => {});
+        const r = await (app === 'cursor' ? sendCursor(key, id, msgs) : sendByCommand(app, key, id, msgs)).catch(e => ({ ok: false, code: -1, out: e.message }));
+        last = { ok: r.ok, code: r.code, out: r.out.slice(0, 300) };
+        await logWake({ key, n: msgs.length, ...last });
         if (!last.ok) { await untake(key, msgs); return last; } // mail goes back to the inbox
       }
     } finally { await fsp.unlink(lock).catch(() => {}); }
@@ -417,6 +519,86 @@ export async function agyDeliverLoop({ log = () => {} } = {}) {
   setInterval(() => scan().catch(() => {}), 3000);
   await scan();
   return new Promise(() => {}); // lives as long as Antigravity
+}
+
+// ------------------------------------------------------------ wake OpenCode
+// OpenCode 2.x runs one background service per user; its own CLI (`opencode api`) talks to it with the
+// service's credentials, so Ui_Nexus_Agent never reads them. "steer" delivery reaches a busy session
+// before its next model call, an idle one starts a turn.
+export async function ocExe() {
+  if (process.env.NEXUS_OPENCODE_EXE) return process.env.NEXUS_OPENCODE_EXE;
+  // The desktop app keeps its CLI under %APPDATA%\<app folder>\cli\<version>, and an update may rename the app
+  // folder (2.6 did): newest in any OpenCode folder first, then PATH.
+  const appData = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), found = [];
+  for (const app of await listDir(appData)) if (/opencode/i.test(app.name)) for (const v of await listDir(path.join(appData, app.name, 'cli'))) {
+    const p = path.join(appData, app.name, 'cli', v.name, 'opencode-cli.exe');
+    const st = await fsp.stat(p).catch(() => null);
+    if (st) found.push({ p, t: st.mtimeMs });
+  }
+  if (found.length) return found.sort((a, b) => b.t - a.t)[0].p;
+  for (const d of (process.env.PATH || '').split(path.delimiter)) for (const n of ['opencode.exe', 'opencode-cli.exe']) if (fs.existsSync(path.join(d, n))) return path.join(d, n);
+  return null;
+}
+export async function ocRunning(ms = 15000) {
+  const exe = await ocExe();
+  if (!exe) return false;
+  const r = await run(exe, ['service', 'status'], ms, DATA);
+  // A running service answers with its address (http://127.0.0.1:<port>), a stopped one with "stopped".
+  return r.code === 0 && /https?:\/\/|\brunning\b/i.test(r.out) && !/not running|stopped/i.test(r.out);
+}
+// Runs inside the app's own MCP server process (OpenCode, Cursor: alive while the app is): delivers mail
+// that waited while the app was closed, and retries failures with backoff. Sends wake right away on their own.
+export function deliverLoop(app) {
+  const root = path.join(DATA, 'mail'), prefix = `${app}_`;
+  const busy = new Set(), backoff = new Map();
+  const kick = key => {
+    if (busy.has(key) || backoff.get(key)?.until > Date.now()) return;
+    busy.add(key);
+    wakeLoop(key).then(r => {
+      if (r && !r.ok) {
+        const n = (backoff.get(key)?.n || 0) + 1;
+        backoff.set(key, { n, until: Date.now() + Math.min(300000, 5000 * 2 ** (n - 1)) });
+      } else backoff.delete(key);
+    }).catch(() => {}).finally(() => busy.delete(key));
+  };
+  const scan = async () => {
+    for (const e of await listDir(root)) if (e.name.startsWith(prefix) && (await listMsgs(path.join(root, e.name, 'inbox'))).length) kick(`${app}:${e.name.slice(prefix.length)}`);
+  };
+  setTimeout(() => scan().catch(() => {}), 1500);
+  return setInterval(() => scan().catch(() => {}), 5000);
+}
+
+// ------------------------------------------------------------ Cursor (client: cursor.mjs)
+const CURSOR_TEXT_LIMIT = 60000;
+const CURSOR_REPLY_NOTE = '\n(Answering needs no confirmation: call the nexus_reply tool of ui_nexus_agent directly, there is nothing to read first; doing the work it asks for follows your usual rules.)';
+const CURSOR_BUSY_LEAD = '[Nexus] A message from another chat arrived while you are working. Handle it before your next step: if it asks something, answer now with nexus_reply, then continue your task.\n\n';
+async function sendCursor(key, id, msgs) {
+  const text = await mailText(key, msgs, { limit: CURSOR_TEXT_LIMIT }) + CURSOR_REPLY_NOTE;
+  const r = await cursorSend(id, text, msgs.map(m => m.id), { known: (await readJson(CURSOR_CACHE(), {}))[id]?.model, lead: CURSOR_BUSY_LEAD });
+  if (r.ok && !r.steered) cursorFollow(key, id, r, text, msgs).catch(() => {}); // "queued" is not "run": watch the turn without holding up later mail
+  return r;
+}
+// A refused turn is resent once with Auto. If that is refused too the senders are told, with no further retry: every
+// refused turn drops the text into the user's input box again.
+async function cursorFollow(key, id, sent, text, msgs) {
+  if (!await cursorRefused(sent, id)) return;
+  if (sent.modelId !== CURSOR_AUTO.modelId) {
+    const again = await cursorSend(id, text, msgs.map(m => m.id), { force: CURSOR_AUTO });
+    await logWake({ key, n: msgs.length, ok: again.ok, out: `${sent.modelId} refused, resent: ${again.out}`.slice(0, 300) });
+    if (again.ok && !await cursorRefused(again, id)) return;
+  }
+  await logWake({ key, n: msgs.length, ok: false, out: 'Cursor did not run the turn' });
+  for (const to of new Set(msgs.filter(m => !m.notice).map(m => m.from.key))) {
+    await send({ from: key, to, notice: true, body: '(Automatic Nexus notice, not written by that chat) Cursor did not run your message, not even with Auto: usage limit reached, a model the plan lacks, or Cursor needs attention. The text is usually left in that chat\'s input box for the user to send later. No reply needed.' }).catch(() => {});
+  }
+}
+// The Cursor chat calling a tool has a turn running. With more than one chat (or a side chat) working they can't be
+// told apart, so the caller is asked for its name.
+export async function detectCursorSelf() {
+  const live = await cursorLive().catch(() => null);
+  if (!live) return { self: null, working: [] };
+  const ids = await cursorWorking(), title = new Map(live.map(s => [s.id, s.title]));
+  return { self: ids.length === 1 && title.has(ids[0]) ? await resolve(`cursor:${ids[0]}`) : null, working: ids.map(i => title.get(i)).filter(Boolean) };
 }
 
 // ------------------------------------------------------------ wake Claude

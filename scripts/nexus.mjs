@@ -7,7 +7,7 @@
 //   node nexus.mjs find    [name]
 //   node nexus.mjs history --me <name> [--with <name>] [--limit n]
 //   node nexus.mjs name    <custom name>    mailbox for a UI that has no chat title
-// Internal: wake <key> (Codex), agy-deliver (Antigravity sidecar), claude-watch (Claude hook), codex-hook (Codex hooks).
+// Internal: wake <key> (Codex, OpenCode, Cursor), agy-deliver (Antigravity sidecar), claude-watch (Claude hook), codex-hook (Codex hooks).
 import fs from 'node:fs';
 import * as nx from './nexus-core.mjs';
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Ui_Nexus_Agent installer. Copyright (c) 2026 vuKhang (khangvicky). MIT License.
-//   node scripts/install.mjs              install for every app found (Claude Code, Codex, Antigravity)
-//   node scripts/install.mjs --check      verify the install, app by app
+//   node scripts/install.mjs              install for every app found (Claude Code, Codex, Antigravity, OpenCode, Cursor)
+//   node scripts/install.mjs --no-cursor-allow   keep Cursor asking before each Nexus tool call
+//   node scripts/install.mjs --check      verify the install, app by app, and say if a newer version exists
+//   node scripts/install.mjs --update     get the latest version from GitHub and install it again (also a quick repair)
 //   node scripts/install.mjs --uninstall  remove everything this installer added
 // Every config file is backed up once (<file>.bak-ui_nexus_agent) before its first change.
 import fs from 'node:fs';
@@ -24,7 +26,15 @@ const P = {
   agyDir: path.join(HOME, '.gemini', 'antigravity'), agyMcp: path.join(HOME, '.gemini', 'config', 'mcp_config.json'),
   agyConfig: path.join(HOME, '.gemini', 'config', 'config.json'), agyProjects: path.join(HOME, '.gemini', 'config', 'projects'),
   agySidecar: path.join(HOME, '.gemini', 'config', 'sidecars', SIDECAR), agySkills: path.join(HOME, '.gemini', 'config', 'skills'),
+  ocDir: path.join(HOME, '.config', 'opencode'), ocJson: path.join(HOME, '.config', 'opencode', 'opencode.json'),
+  ocSkills: path.join(HOME, '.config', 'opencode', 'skills'), ocDb: path.join(HOME, '.local', 'share', 'opencode', 'opencode.db'),
+  curDir: path.join(HOME, '.cursor'), curJson: path.join(HOME, '.cursor', 'mcp.json'), curSkills: path.join(HOME, '.cursor', 'skills'),
+  curData: path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'Cursor'),
+  curPerms: path.join(HOME, '.cursor', 'permissions.json'),
 };
+// The five Nexus tools, named one by one (Cursor may not honour a wildcard); nothing else is allowed. Cursor 3.x
+// knows a server from ~/.cursor/mcp.json as "user-<name>" (seen live); the docs write it without the prefix.
+const CUR_ALLOW = [`user-${NAME}`, NAME].flatMap(s => ['nexus_send', 'nexus_reply', 'nexus_inbox', 'nexus_find', 'nexus_history'].map(t => `${s}:${t}`));
 const CODEX_EVENTS = [['UserPromptSubmit', 'user_prompt_submit'], ['PostToolUse', 'post_tool_use'], ['Stop', 'stop'], ['Interrupt', 'interrupt']];
 const BEGIN = '# BEGIN UI_NEXUS_AGENT', END = '# END UI_NEXUS_AGENT';
 
@@ -69,6 +79,24 @@ function hookList(list = [], cmd, extra, add) { // drop our old entries, optiona
   if (add) kept.push({ ...extra.group, hooks: [{ type: 'command', command: cmd, ...extra.hook }] });
   return kept;
 }
+
+// Cursor stops to ask before an MCP tool call, which stalls an exchange between chats. permissions.json lets the
+// Nexus tools run; its list replaces the one in Cursor's settings, so entries made there are carried over once.
+function cursorAllow(add) {
+  if (!add && !exists(P.curPerms)) return;
+  let o;
+  try { o = readJson(P.curPerms); }
+  catch { throw new Error(`${P.curPerms} has comments this installer will not rewrite; ${add ? 'add' : 'remove'} ${CUR_ALLOW.join(', ')} in "mcpAllowlist" yourself.`); }
+  const rest = (o.mcpAllowlist || []).filter(e => !CUR_ALLOW.includes(e));
+  if (add) {
+    let inApp = [];
+    try { if (!o.mcpAllowlist) inApp = readJson(path.join(P.curData, 'molten', 'run-modes.json')).mcpAllowlist || []; } catch { /* unreadable: nothing to carry */ }
+    o.mcpAllowlist = [...new Set([...rest, ...inApp, ...CUR_ALLOW])];
+  } else if (rest.length) o.mcpAllowlist = rest;
+  else delete o.mcpAllowlist;
+  writeJson(P.curPerms, o);
+}
+const cursorAllowed = () => { try { return CUR_ALLOW.every(e => readJson(P.curPerms).mcpAllowlist?.includes(e)); } catch { return false; } };
 
 // ------------------------------------------------------------------- apps
 const apps = {
@@ -191,6 +219,53 @@ const apps = {
       ];
     },
   },
+  opencode: {
+    label: 'OpenCode', present: () => exists(P.ocDir) || exists(P.ocDb),
+    install() {
+      if (!exists(P.ocJson) && exists(`${P.ocJson}c`)) throw new Error(`${P.ocJson}c has comments this installer will not rewrite; add mcp.servers.${NAME} = { type: "local", command: ["${NODE}", "${MCP}"], environment: { NEXUS_APP: "opencode" } } yourself.`);
+      // OpenCode 2.x lists MCP servers under mcp.servers (1.x put them straight under mcp).
+      editJson(P.ocJson, o => {
+        o.mcp ||= {};
+        o.mcp.servers = { ...o.mcp.servers, [NAME]: { type: 'local', command: [NODE, MCP], environment: { NEXUS_APP: 'opencode' } } };
+      });
+      link(P.ocSkills);
+    },
+    uninstall() {
+      if (exists(P.ocJson)) editJson(P.ocJson, o => { if (o.mcp?.servers) delete o.mcp.servers[NAME]; });
+      unlink(P.ocSkills);
+    },
+    async check() {
+      const { ocRunning } = await import('./nexus-core.mjs');
+      return [
+        ['MCP server in ~/.config/opencode/opencode.json', readJson(P.ocJson).mcp?.servers?.[NAME]?.command?.[1] === MCP, RUN],
+        ['OpenCode service answers (delivers messages into OpenCode chats)', await ocRunning(), 'open OpenCode 2.x; messages to OpenCode wait in the inbox until it runs'],
+        ['skill link', linkTarget(P.ocSkills) === ROOT.toLowerCase(), RUN],
+      ];
+    },
+  },
+  cursor: {
+    label: 'Cursor', present: () => exists(P.curDir) || exists(P.curData),
+    install() {
+      editJson(P.curJson, o => { o.mcpServers = { ...o.mcpServers, [NAME]: { command: NODE, args: [MCP], env: { NEXUS_APP: 'cursor' } } }; });
+      link(P.curSkills);
+      cursorAllow(!process.argv.includes('--no-cursor-allow'));
+    },
+    uninstall() {
+      if (exists(P.curJson)) editJson(P.curJson, o => { if (o.mcpServers) delete o.mcpServers[NAME]; });
+      unlink(P.curSkills);
+      cursorAllow(false);
+    },
+    async check() {
+      const { cursorLive } = await import('./cursor.mjs');
+      const live = await cursorLive().catch(() => null);
+      return [
+        ['MCP server in ~/.cursor/mcp.json', readJson(P.curJson).mcpServers?.[NAME]?.args?.[0] === MCP, RUN],
+        ['Cursor agent daemon answers (delivers messages into Cursor chats)', Boolean(live), 'open Cursor 3.x; messages to Cursor wait in the inbox until it runs'],
+        ['skill link', linkTarget(P.curSkills) === ROOT.toLowerCase(), RUN],
+        ['Nexus tools run without asking (~/.cursor/permissions.json)', cursorAllowed(), 'run node scripts/install.mjs; with --no-cursor-allow Cursor asks before each Nexus call, by your choice'],
+      ];
+    },
+  },
 };
 // Codex trust keys look like `<hooks.json path>:<event_snake>:<group>:<hook>`; map each to its hook definition.
 function hookDefs(hooks = {}) {
@@ -216,6 +291,31 @@ function stripBlock(toml) {
   return a < 0 || b < a ? toml : (toml.slice(0, a).replace(/\s*$/, '\n') + toml.slice(b + END.length).replace(/^\s*/, '')).replace(/^\n+$/, '');
 }
 
+// ----------------------------------------------------------------- updates
+// Only --check and --update use the network: they read one public file and send nothing about this machine.
+const VERSION = readJson(path.join(ROOT, 'package.json')).version;
+const LATEST_URL = process.env.NEXUS_LATEST_URL || 'https://raw.githubusercontent.com/khangvicky/Ui_Nexus_Agent/main/package.json';
+async function latestVersion() { // null: offline
+  try { const { version } = await (await fetch(LATEST_URL, { signal: AbortSignal.timeout(5000) })).json(); return /^\d+\.\d+\.\d+$/.test(version) ? version : null; } catch { return null; }
+}
+function newer(a, b) {
+  const [x, y] = [a, b].map(v => v.split('.').map(Number)), i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+}
+function update() {
+  const git = (args, stdio = 'pipe') => spawnSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio });
+  const fail = why => { console.log(`✗ Not updated: ${why}`); return 1; };
+  if (!exists(path.join(ROOT, '.git'))) return fail('this folder is not a git clone. Download the latest version from GitHub over it, then run node scripts/install.mjs.');
+  const st = git(['status', '--porcelain', '--untracked-files=no']);
+  if (st.error || st.status) return fail(`git does not work here (${(st.error?.message || st.stderr).trim()}).`);
+  if (st.stdout.trim()) return fail(`these files were changed here; undo or commit the changes first:\n${st.stdout.trimEnd()}`);
+  if (git(['symbolic-ref', '-q', 'HEAD']).status) return fail('you are on a fixed older version. Run git switch main, then try again.');
+  if (git(['pull', '--ff-only'], 'inherit').status) return fail('git pull failed (see above). The installed version still works as before.');
+  // The new installer does the rest. A choice to keep Cursor's prompts is kept.
+  const keep = readJson(P.curJson).mcpServers?.[NAME] && !cursorAllowed() ? ['--no-cursor-allow'] : [];
+  return spawnSync(NODE, [path.join(ROOT, 'scripts', 'install.mjs'), ...keep], { stdio: 'inherit' }).status ?? 1;
+}
+
 // The MCP server must start and list its tools.
 function mcpHandshake() {
   return new Promise(res => {
@@ -238,21 +338,23 @@ const mode = process.argv.includes('--uninstall') ? 'uninstall' : process.argv.i
 const major = Number(process.versions.node.split('.')[0]);
 if (process.platform !== 'win32') console.log('! Ui_Nexus_Agent is built for Windows; other systems are untested.');
 if (major < 24) { console.log(`✗ Node ${process.versions.node}: Ui_Nexus_Agent needs Node 24 or newer.`); process.exit(1); }
+if (process.argv.includes('--update')) process.exit(update());
 const found = Object.entries(apps).filter(([, a]) => a.present());
-if (!found.length && mode !== 'uninstall') { console.log('No Claude Code, Codex or Antigravity data found in your home folder. Open one of the apps once, then run again.'); process.exit(1); }
+if (!found.length && mode !== 'uninstall') { console.log('No Claude Code, Codex, Antigravity, OpenCode or Cursor data found in your home folder. Open one of the apps once, then run again.'); process.exit(1); }
 
 let bad = 0;
 if (mode === 'check') {
-  const ok = await mcpHandshake();
-  console.log(`${ok ? '✓' : '✗'} Node ${process.versions.node}, MCP server starts and lists its tools`);
+  const [ok, latest] = await Promise.all([mcpHandshake(), latestVersion()]);
+  console.log(`${ok ? '✓' : '✗'} Ui_Nexus_Agent ${VERSION}, Node ${process.versions.node}, MCP server starts and lists its tools`);
   if (!ok) { bad++; console.log('    fix: run node scripts/nexus-mcp.mjs and read the error'); }
+  if (latest && newer(latest, VERSION)) console.log(`! Version ${latest} is available. Get it with: node scripts/install.mjs --update`);
   if (HOOK_NODE !== 'node') console.log(`! "node" on PATH is not this Node; hooks call ${NODE} directly.`);
   const { directory } = await import('./nexus-core.mjs');
   const chats = await directory({ fresh: true });
   for (const [id, a] of found) {
     const n = chats.filter(e => e.app === id && e.title).length;
     console.log(`\n${a.label}: ${n} chat title(s) found`);
-    for (const [what, pass, fix] of a.check()) {
+    for (const [what, pass, fix] of await a.check()) {
       console.log(`  ${pass ? '✓' : '✗'} ${what}`);
       if (!pass) { bad++; console.log(`      fix: ${fix}`); }
     }
