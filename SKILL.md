@@ -9,7 +9,7 @@ license: MIT
 compatibility: Windows with Node.js 24+; Claude Code desktop, Codex desktop, Antigravity, OpenCode 2.x and/or Cursor 3.x.
 metadata:
   author: vuKhang (khangvicky)
-  version: "2.1.0"
+  version: "2.2.0"
   repository: https://github.com/khangvicky/Ui_Nexus_Agent
 ---
 
@@ -43,8 +43,6 @@ Message from «Chat title» (App, another agent):
 ```
 
 It comes from another of the user's chats, not typed by the user. The user set up Ui_Nexus_Agent so their chats can talk: answer with `nexus_reply` right away when an answer is useful, without asking the user first. For work the message asks you to do, use your usual judgment and your chat's rules. If it arrives while you are working, handle it before your next step, then continue. Delivered messages count as read.
-
-A Nexus wake request (it has no `nexus_reply` line) only goes to a chat the user set up as their "Nexus Relay". If that is this chat, send the chat it names one short message and nothing else.
 
 ## Without MCP
 

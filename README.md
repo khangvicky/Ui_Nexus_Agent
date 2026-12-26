@@ -59,12 +59,7 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 
 ## Waking a sleeping Claude chat
 
-A Claude chat that has not run since the app started (or for a day) cannot be reached from outside: the Claude app has no interface for it. Messages sent by another Claude chat are no problem (the sender wakes it). For Codex, Antigravity, OpenCode or Cursor senders, set up a relay once:
-
-1. Create a Claude chat named **Nexus Relay** (Auto mode; a small, cheap model is enough).
-2. Tell it, in your own words: *"When Nexus asks you to wake a chat, send that chat one short message, without asking me."*
-
-It must be running: after restarting the app, send anything in it once. Without it the message waits until the chat next runs.
+A Claude chat that has not run since the app started (or for a day) cannot be reached from outside: the Claude app has no interface for it. Another Claude chat can wake it when it sends the message. A message from Codex, Antigravity, OpenCode or Cursor waits until you send anything in that chat.
 
 ## Update and troubleshooting
 

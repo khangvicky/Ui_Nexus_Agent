@@ -201,23 +201,17 @@ check(ocCalls().length === 2 && ocCalls()[1].join(' ').includes('tin chờ') && 
   'OpenCode opens again: its MCP server delivers the waiting message');
 await run(['inbox', '--me', 'Giao diện B']); // keep B's box as the later checks expect
 
-// 4e. a sleeping Claude chat is woken through the app's own session tools
+// 4e. a sleeping Claude chat: a Claude sender wakes it with the app's own session tools, mail from others waits
 const claudeChat = (id, title) => fs.writeFileSync(path.join(tmp, 'claude', 'claude-code-sessions', 'a', `${id}.json`), JSON.stringify({ sessionId: id, cliSessionId: `sid-${id}`, title, lastActivityAt: Date.now() }));
 claudeChat('local_c2', 'Chat Claude đang ngủ');
-claudeChat('local_c3', 'Nexus Relay');
+claudeChat('local_c3', 'Chat Claude gửi');
 const watch = id => new Promise(res => { const c = spawn(process.execPath, [CLI, 'claude-watch'], { env, cwd: tmp }); let e = ''; c.stderr.on('data', d => { e += d; }); const t = setTimeout(() => c.kill(), 30000); c.on('close', code => { clearTimeout(t); res({ code, e }); }); c.stdin.end(JSON.stringify({ session_id: `sid-${id}` })); });
-const relay = watch('local_c3');
-await new Promise(r => setTimeout(r, 4000));
 const asleep = await run(['send', '--me', 'Trợ lý A', '--to', 'Chat Claude đang ngủ', '--body', 'dậy nhận việc']);
-const asked = await relay;
-check(asleep.sent?.[0]?.delivery === 'relayed' && asked.code === 2 && /wake request[\s\S]*SendMessage with to: "local_c2"/.test(asked.e) && !/nexus_reply/.test(asked.e),
-  'sleeping Claude chat: the running "Nexus Relay" chat is asked to wake it, with nothing to reply to');
-const woken2 = await watch('local_c2'); // what the app does when the relay's message starts that chat
+check(asleep.sent?.[0]?.delivery === 'inbox' && /asleep: the message waits/.test(asleep.sent[0].hint), 'sleeping Claude chat: the message waits, and says so');
+const woken2 = await watch('local_c2'); // what the app does when something is sent in that chat
 check(woken2.code === 2 && woken2.e.includes('dậy nhận việc') && /nexus_reply/.test(woken2.e), 'once started, the sleeping chat gets the waiting message by itself');
 const own = await run(['send', '--me', 'claude:local_c3', '--to', 'Chat Claude đang ngủ', '--body', 'việc 2']);
-check(own.sent?.[0]?.delivery === 'asleep' && /SendMessage with to: "local_c2"/.test(own.sent[0].hint), 'a Claude sender is told to wake it itself (no relay, no extra turn)');
-const alone = await run(['send', '--me', 'Trợ lý A', '--to', 'Chat Claude đang ngủ', '--body', 'việc 3']);
-check(alone.sent?.[0]?.delivery === 'inbox' && /no running "Nexus Relay"/.test(alone.sent[0].hint), 'no relay chat running: the message waits, and says so');
+check(own.sent?.[0]?.delivery === 'asleep' && /SendMessage with to: "local_c2"/.test(own.sent[0].hint), 'a Claude sender is told to wake it itself');
 await run(['inbox', '--me', 'claude:local_c2']);
 
 // 5. history survives (files on disk)

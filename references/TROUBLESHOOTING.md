@@ -16,7 +16,7 @@ Look at the send result first, then at the last lines of `data/wake.log`, which 
 |---|---|
 | `"delivery": "inbox"`, app cannot be reached | Open the target app. The message is delivered when it runs. |
 | `OpenCode service is not running` / `Cursor is not running` in `wake.log` | Open OpenCode / Cursor. If it is open, see "After an app update". |
-| The Claude chat is asleep | Send anything in that chat, or set up a [Nexus Relay](../README.md#waking-a-sleeping-claude-chat) once. A relay chat must itself be running: send something in it after restarting the app. |
+| The Claude chat is asleep | Send anything in that chat: the waiting message is then delivered. |
 | A busy Codex chat gets it only when its turn ends | Codex > Settings > Hooks > **Trust all**. |
 | Nothing reaches Antigravity | Restart Antigravity and wait 30 s. `data/agy-deliver.log` must show a new `start` line with `"env_ok":true`. |
 | `Cursor did not run your message, not even with Auto` | Cursor refused it: usage limit, sign-in, or a model outside the plan. The text is usually in that chat's input box; send it there once Cursor works again. |

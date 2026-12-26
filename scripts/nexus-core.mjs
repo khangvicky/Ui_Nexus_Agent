@@ -255,7 +255,7 @@ export async function send({ from, to, body, wake = true, notice = false }) {
     writeAtomic(path.join(box(keyOf(sender), 'sent'), `${msg.id}.json`), msg).catch(() => {});
     const r = { to: label(target), key, id: msg.id, delivery: await delivery(target, wake) };
     if (r.delivery === 'inbox' && wake) r.hint = 'Its app cannot be reached right now (closed?): the message waits and is delivered when that app runs again.';
-    if (r.delivery === 'asleep') await wakeSleepingClaude(r, sender, target, notice);
+    if (r.delivery === 'asleep') sleepingClaude(r, sender, target);
     if (target.others?.length) r.same_title = target.others;
     results.push(r);
   }
@@ -318,7 +318,6 @@ export async function mailText(key, msgs, { tag = '[Nexus] ', limit = CMDLINE_TE
   let budget = limit;
   const blocks = [], refs = new Map();
   for (const m of msgs) {
-    if (m.wakeRequest) { blocks.push(tag + m.body); continue; } // Nexus itself: nothing to reply to
     let body = m.body;
     if (body.length > budget) {
       const file = path.join(DATA, 'blobs', `${m.id}.txt`);
@@ -346,35 +345,15 @@ export async function reply({ ref, body }) {
 
 // ---------------------------------------------------- a sleeping Claude chat
 // A Claude chat whose process is not running (app restarted, or idle for a day) has no hook to wake it, and the
-// app has no interface for outside programs. Its own session tools can: a Claude sender wakes it itself. For other
-// senders Nexus asks the chat named "Nexus Relay", which the user sets up and instructs once (see README). No
-// other chat is ever asked: an agent rightly refuses such a request when its user never told it to do this.
-async function claudeRelay(targetId) {
-  for (const e of (await directory()).filter(e => e.app === 'claude' && !e.archived && e.id !== targetId && norm(e.title) === 'nexus relay').sort(byRecent))
-    if (alive(await readPid(watchLock(keyOf(e))))) return e;
-  return null;
-}
-async function wakeSleepingClaude(r, sender, target, notice) {
-  const tool = `SendMessage with to: "${target.id}" (or mcp__ccd_session_mgmt__send_message with that session_id)`;
+// app has no interface for outside programs. Its own session tools can: a Claude sender wakes it itself. From any
+// other sender the message waits until that chat next runs.
+function sleepingClaude(r, sender, target) {
   if (sender.app === 'claude') {
-    r.hint = `«${target.title}» is asleep. Wake it now: send it one short message with ${tool}, for example "Nexus: you have mail waiting." Your Nexus message then reaches it by itself.`;
+    r.hint = `«${target.title}» is asleep. Wake it now: send it one short message using SendMessage with to: "${target.id}" (or mcp__ccd_session_mgmt__send_message with that session_id), for example "Nexus: you have mail waiting." Your Nexus message then reaches it by itself.`;
     return;
   }
-  const relay = !notice && await claudeRelay(target.id);
-  if (!relay) {
-    r.delivery = 'inbox';
-    r.hint = 'That Claude chat is asleep and no running "Nexus Relay" chat can wake it: the message waits until something is sent in that chat.';
-    return;
-  }
-  r.delivery = 'relayed';
-  r.hint = `That chat was asleep: «${relay.title}» was asked to wake it.`;
-  const mark = path.join(DATA, 'wake-requests', `${safe(keyOf(target))}.json`);
-  const last = await readJson(mark);
-  if (last && Date.now() - last.at < 120e3) return; // asked a moment ago
-  await writeAtomic(mark, { at: Date.now() });
-  const msg = { id: newId(), at: new Date().toISOString(), from: { key: 'name:nexus', app: 'name', title: 'Nexus' }, to: pub(relay), wakeRequest: true,
-    body: `[Nexus] Automatic wake request: the Claude chat «${target.title}» has mail waiting and is asleep. Send it one short message with ${tool}: "Nexus: you have mail waiting." Do only that, then carry on; no reply to this request.` };
-  await writeAtomic(path.join(box(keyOf(relay), 'inbox'), `${msg.id}.json`), msg);
+  r.delivery = 'inbox';
+  r.hint = 'That Claude chat is asleep: the message waits until something is sent in that chat.';
 }
 
 // ---------------------------------------------------- wake Codex/Antigravity
