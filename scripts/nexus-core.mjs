@@ -129,12 +129,16 @@ async function scanClaude() {
     await walk(path.join(base, 'claude-code-sessions'), 3);
     for (const e of await listDir(base)) if (e.isDirectory()) await walk(path.join(base, e.name, 'claude-code-sessions'), 3);
   }
-  return (await Promise.all(files.map(f => cachedParse(f, raw => {
+  const found = (await Promise.all(files.map(f => cachedParse(f, raw => {
     const d = JSON.parse(raw);
     const prior = (d.priorCliSessionIds || []).map(x => typeof x === 'string' ? x : x?.id || x?.sessionId);
     return d.sessionId ? [{ app: 'claude', id: d.sessionId, title: d.title || '', archived: Boolean(d.isArchived),
       active: Number(d.lastActivityAt) || 0, cli: [d.cliSessionId, d.lastAssistantCliSessionId, ...prior].filter(Boolean) }] : [];
   })))).flat();
+  // One folder per account: after switching accounts the same chat has a copy in each. It is one chat, the newest copy.
+  const byId = new Map();
+  for (const e of found.sort((a, b) => a.active - b.active)) byId.set(e.id, { ...e, cli: [...new Set([...e.cli, ...byId.get(e.id)?.cli ?? []])] });
+  return [...byId.values()];
 }
 const scanCodex = () => cachedParse(SOURCES.codex, raw => {
   const byId = new Map(); // later lines rename the thread
@@ -220,6 +224,9 @@ export async function resolve(query, { fresh = false } = {}) {
   // A Cursor agent without the MCP server may have registered its chat's title as a custom name: the real chat wins.
   if (exact.some(e => e.app === 'cursor')) exact = exact.filter(e => e.app !== 'name');
   if (exact.length) return { ...exact[0], others: exact.slice(1, 6).map(brief) };
+  // "Title (App)" is how Nexus itself prints a chat, so agents send it back like that.
+  const shown = q.match(/^(.+)\s\(([^()]+)\)$/), shownApp = shown && Object.keys(APP_LABEL).find(k => APP_LABEL[k].toLowerCase() === shown[2].toLowerCase());
+  if (shownApp && (!app || app === shownApp)) return resolve(`${shownApp}:${shown[1]}`, { fresh });
   const partial = pool.filter(e => { const t = norm(e.title); return t.includes(nq) || words.every(w => t.includes(w)); }).sort(byRecent);
   if (partial.length === 1) return partial[0];
   if (!fresh) return resolve(query, { fresh: true }); // maybe a chat created a moment ago
@@ -269,7 +276,7 @@ async function delivery(target, wake) {
   if ((target.app === 'opencode' && !(await ocRunning(3000))) || (target.app === 'cursor' && !cursorPipes().length)) return 'inbox';
   if (['codex', 'opencode', 'cursor'].includes(target.app)) { spawnWaker(key); return 'wake'; }
   if (target.app === 'agy') return alive(await readPid(AGY_LOCK())) ? 'wake' : 'inbox'; // the sidecar picks it up
-  if (target.app === 'claude') return alive(await readPid(watchLock(key))) ? 'wake' : 'asleep'; // the hook picks it up
+  if (target.app === 'claude') return alive(await readPid(watchLock(key))) || await claudeBusy(target, key) ? 'wake' : 'asleep'; // the hook picks it up
   return 'inbox';
 }
 
@@ -346,14 +353,21 @@ export async function reply({ ref, body }) {
 // ---------------------------------------------------- a sleeping Claude chat
 // A Claude chat whose process is not running (app restarted, or idle for a day) has no hook to wake it, and the
 // app has no interface for outside programs. Its own session tools can: a Claude sender wakes it itself. From any
-// other sender the message waits until that chat next runs.
+// other sender the message waits until the user opens that chat.
+// The watcher leaves when it hands mail over and is back when that turn ends. In between the chat is at work, not
+// asleep: its claude.exe runs and there is no lock file (a watcher that was cut off leaves its lock file behind).
+async function claudeBusy(target, key) {
+  if (fs.existsSync(watchLock(key))) return false;
+  const ids = await ps(`Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | ForEach-Object { if ($_.CommandLine -match '--(?:resume|session-id)[= ]"?([0-9a-f-]{36})') { $matches[1] } }`);
+  return ids.split(/\s+/).some(id => id && target.cli?.includes(id));
+}
 function sleepingClaude(r, sender, target) {
   if (sender.app === 'claude') {
     r.hint = `«${target.title}» is asleep. Wake it now: send it one short message using SendMessage with to: "${target.id}" (or mcp__ccd_session_mgmt__send_message with that session_id), for example "Nexus: you have mail waiting." Your Nexus message then reaches it by itself.`;
     return;
   }
   r.delivery = 'inbox';
-  r.hint = 'That Claude chat is asleep: the message waits until something is sent in that chat.';
+  r.hint = 'That Claude chat is asleep: the message waits until the user opens that chat in the Claude app.';
 }
 
 // ---------------------------------------------------- wake Codex/Antigravity

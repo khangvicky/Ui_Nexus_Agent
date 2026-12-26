@@ -1,6 +1,6 @@
 {
   "name": "ui_nexus_agent",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Let AI chats on one machine (Claude Code, Codex, Antigravity, OpenCode, Cursor) message each other by chat title.",
   "type": "module",
   "private": true,

@@ -59,7 +59,7 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 
 ## Waking a sleeping Claude chat
 
-A Claude chat that has not run since the app started (or for a day) cannot be reached from outside: the Claude app has no interface for it. Another Claude chat can wake it when it sends the message. A message from Codex, Antigravity, OpenCode or Cursor waits until you send anything in that chat.
+A Claude chat that has not run since the app started (or for a day) cannot be reached from outside: the Claude app has no interface for it. Another Claude chat can wake it when it sends the message. A message from Codex, Antigravity, OpenCode or Cursor waits until you open that chat (if it does not appear, send anything there).
 
 ## Update and troubleshooting
 

@@ -54,6 +54,12 @@ const f1 = await run(['find', 'phan tich du lieu']);
 check(f1.match?.key === `agy:${agyId}`, `find an Antigravity chat by title without accents → ${f1.match?.key}`);
 const f2 = await run(['find', 'codex: kiểm tra bảo mật']);
 check(f2.match?.key?.startsWith('codex:'), `find a Codex chat by title → ${f2.match?.key}`);
+await run(['name', 'Nhắn Phiên Claude thử bên Claude']); // contains every word of "Phiên Claude thử (Claude)"
+const f3 = await run(['find', 'Phiên Claude thử (Claude)']), f4 = await run(['find', 'claude: Phiên Claude thử (Claude)']), f5 = await run(['find', 'Trợ lý A (custom name)']);
+check([f3, f4].every(f => f.match?.key === 'claude:local_c1') && f5.match?.title === 'Trợ lý A (custom name)', `a name as Nexus prints it, "Title (App)", finds that chat → ${f3.match?.key}`);
+await run(['name', 'Ghi chú (Claude)']);
+const f6 = await run(['find', 'Ghi chú (Claude)']);
+check(f6.match?.key?.startsWith('name:'), 'a title that really ends in "(Claude)" still wins');
 
 // 2. live latency: B waits, A sends
 const waiter = run(['inbox', '--me', 'Giao diện B', '--wait', '20']);
@@ -213,6 +219,25 @@ check(woken2.code === 2 && woken2.e.includes('dậy nhận việc') && /nexus_re
 const own = await run(['send', '--me', 'claude:local_c3', '--to', 'Chat Claude đang ngủ', '--body', 'việc 2']);
 check(own.sent?.[0]?.delivery === 'asleep' && /SendMessage with to: "local_c2"/.test(own.sent[0].hint), 'a Claude sender is told to wake it itself');
 await run(['inbox', '--me', 'claude:local_c2']);
+
+// 4f. a Claude chat working on a delivered message (its watcher is back when the turn ends) is not called asleep
+const busyId = 'bbbbbbbb-1111-2222-3333-444444444444', claudeExe = path.join(tmp, 'claude.exe'), busyLock = path.join(tmp, 'data', 'claude-watch', 'claude_local_c4.pid');
+fs.writeFileSync(path.join(tmp, 'claude', 'claude-code-sessions', 'a', 'local_c4.json'), JSON.stringify({ sessionId: 'local_c4', cliSessionId: busyId, title: 'Chat Claude đang bận', lastActivityAt: Date.now() }));
+fs.mkdirSync(path.join(tmp, 'claude', 'claude-code-sessions', '0-old-account')); // an outdated copy of the same chat, found first
+fs.writeFileSync(path.join(tmp, 'claude', 'claude-code-sessions', '0-old-account', 'local_c4.json'), JSON.stringify({ sessionId: 'local_c4', cliSessionId: 'sid-old', title: 'Chat Claude đang bận', lastActivityAt: 1000 }));
+const once = await run(['find', 'Chat Claude đang bận']), part = await run(['find', 'claude đang bậ']);
+check(once.match?.key === 'claude:local_c4' && once.same_title?.length === 0 && part.match?.key === 'claude:local_c4', 'a chat stored under two accounts is one chat, also by part of its title');
+try { fs.linkSync(process.execPath, claudeExe); } catch { fs.copyFileSync(process.execPath, claudeExe); }
+const busyProc = spawn(claudeExe, ['-e', 'setInterval(() => {}, 1000)', '--', `--resume=${busyId}`], { stdio: 'ignore', windowsHide: true });
+const toBusy = async (to = 'claude:local_c4') => (await run(['send', '--me', 'claude:local_c3', '--to', to, '--body', 'x'])).sent?.[0] || {};
+const busy = [await toBusy(), await toBusy('Chat Claude đang bận (Claude)')];
+check(busy.every(b => b.key === 'claude:local_c4' && b.delivery === 'wake' && !b.hint), 'busy Claude chat: delivered at the end of its turn, not called asleep');
+fs.writeFileSync(busyLock, '999999'); // its watcher was cut off (a day without use)
+const cut = await toBusy();
+fs.unlinkSync(busyLock);
+busyProc.kill(); await new Promise(r => busyProc.exitCode !== null || busyProc.signalCode ? r() : busyProc.on('exit', r));
+const closed = await toBusy();
+check(cut.delivery === 'asleep' && closed.delivery === 'asleep', 'no watcher coming back, or the chat closed: asleep');
 
 // 5. history survives (files on disk)
 const h = await run(['history', '--me', 'Trợ lý A', '--with', 'Giao diện B', '--limit', '3']);

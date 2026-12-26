@@ -9,7 +9,7 @@ license: MIT
 compatibility: Windows with Node.js 24+; Claude Code desktop, Codex desktop, Antigravity, OpenCode 2.x and/or Cursor 3.x.
 metadata:
   author: vuKhang (khangvicky)
-  version: "2.2.0"
+  version: "2.2.1"
   repository: https://github.com/khangvicky/Ui_Nexus_Agent
 ---
 
